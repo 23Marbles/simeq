@@ -191,9 +191,7 @@ fn find_terms<'a>(mut s: &'a str) -> Result<Vec<Term<'a>>, EquationParseError> {
         };
 
         if s.len() == previous_len {
-            panic!(
-                "Parser did not consume input,\nthis should not be reached as it should break before this happens"
-            );
+            return Err(EquationParseError::StaleTermLoop);
         }
 
         terms.push(term);

@@ -15,6 +15,8 @@ pub enum EquationParseError {
     UnterminatedBracket,
     #[error("unexpected character `{0}`")]
     UnexpectedChar(char),
+    #[error("last term cycle consumed no text")]
+    StaleTermLoop,
 
     #[error(transparent)]
     ParseRatio(#[from] ParseRatioError),
