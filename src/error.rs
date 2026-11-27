@@ -17,6 +17,8 @@ pub enum EquationParseError {
     UnexpectedChar(char),
     #[error("last term cycle consumed no text")]
     StaleTermLoop,
+    #[error("cannot have variable multipliers in a linear equation system")]
+    VariableCoefficient,
 
     #[error(transparent)]
     ParseRatio(#[from] ParseRatioError),

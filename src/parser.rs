@@ -348,7 +348,7 @@ mod test {
 
     use num::BigRational;
 
-    use crate::Equation;
+    use crate::{Equation, error::EquationParseError};
 
     fn rational(numerator: i64, denominator: i64) -> BigRational {
         BigRational::new(numerator.into(), denominator.into())
@@ -366,7 +366,11 @@ mod test {
 
     #[test]
     fn test_parse_fails_variable_coefficient_bracket() {
-        todo!("x(1+y)=1 should fail")
+        assert!(
+            Equation::from_str("x(1+y)=1")
+                .is_err_and(|e| e == EquationParseError::VariableCoefficient),
+            "Variable coefficient on brackets should be rejected"
+        )
     }
 
     // Covers malformed eq strings: missing equals sign should be rejected early so the parser enforces the equation format before it starts interpreting terms.
