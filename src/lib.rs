@@ -3,6 +3,7 @@ use std::collections::HashMap;
 use num::BigRational;
 
 mod display;
+mod error;
 mod parser;
 pub mod solver;
 

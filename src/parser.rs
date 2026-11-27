@@ -4,11 +4,18 @@ use num::{BigInt, BigRational, FromPrimitive, Zero, pow::Pow};
 
 use crate::Equation;
 
+pub use crate::error::EquationParseError;
+
 impl FromStr for Equation {
-    type Err = String;
+    type Err = EquationParseError;
 
     fn from_str(s: &str) -> Result<Self, Self::Err> {
-        let (before, after) = s.split_once('=').ok_or("Expected `=` in equation")?;
+        let Some((before, after)) = s
+            .split_once('=')
+            .take_if(|(_, after)| !after.trim().is_empty())
+        else {
+            return Err(EquationParseError::NoRhs);
+        };
 
         let left_terms = find_terms(before)?;
         let right_terms = find_terms(after)?;
@@ -20,7 +27,7 @@ impl FromStr for Equation {
             kind: TermKind<'_>,
             is_sign_flipped: bool,
             this: &mut Equation,
-        ) -> Result<(), String> {
+        ) -> Result<(), EquationParseError> {
             let standardize_const = |constant: Option<BigRational>| {
                 let constant = constant.unwrap_or(BigRational::ONE);
 
@@ -47,7 +54,7 @@ impl FromStr for Equation {
                     },
                 ) => {
                     if denominator.is_zero() {
-                        return Err("Cannot divide by zero".to_string());
+                        return Err(EquationParseError::DivisionByZero);
                     }
 
                     let constant = multiplier.unwrap_or(BigRational::ONE) / denominator;
@@ -105,7 +112,7 @@ enum TermKind<'a> {
 }
 
 impl<'a> TermKind<'a> {
-    fn greedy_parse(s: &mut &'a str) -> Result<Self, String> {
+    fn greedy_parse(s: &mut &'a str) -> Result<Self, EquationParseError> {
         let Some((ch, new_s)) = take_next_char(s) else {
             return Ok(Self::None);
         };
@@ -129,7 +136,7 @@ impl<'a> TermKind<'a> {
 
                     (bracket_depth == 0).then_some(idx)
                 }) else {
-                    return Err("Unterminated `(`".to_string());
+                    return Err(EquationParseError::UnterminatedBracket);
                 };
 
                 let bracket_terms = find_terms(&s[..end_idx])?;
@@ -153,7 +160,7 @@ impl<'a> TermKind<'a> {
                 Self::Var(&prefix[name_start..])
             }
             '+' | '-' | ')' => return Ok(Self::None),
-            ch => return Err(format!("Unexpected char {ch}")),
+            ch => return Err(EquationParseError::UnexpectedChar(ch)),
         };
 
         if let Some(('/', new_s)) = take_next_char(s) {
@@ -172,19 +179,21 @@ impl<'a> TermKind<'a> {
     }
 }
 
-fn find_terms<'a>(mut s: &'a str) -> Result<Vec<Term<'a>>, String> {
+fn find_terms<'a>(mut s: &'a str) -> Result<Vec<Term<'a>>, EquationParseError> {
     let mut terms = Vec::new();
 
     loop {
         let previous_len = s.len();
         let term = match Term::greedy_parse(&mut s) {
             Ok(t) => t,
-            Err(s) if s == "Did not expect a fully whitespace / empty string" => break,
+            Err(EquationParseError::EmptyInput) => break,
             Err(e) => return Err(e),
         };
 
         if s.len() == previous_len {
-            return Err("Parser did not consume input".to_string());
+            panic!(
+                "Parser did not consume input,\nthis should not be reached as it should break before this happens"
+            );
         }
 
         terms.push(term);
@@ -199,16 +208,16 @@ struct Term<'a> {
 }
 
 impl<'a> Term<'a> {
-    fn greedy_parse(s: &mut &'a str) -> Result<Self, String> {
+    fn greedy_parse(s: &mut &'a str) -> Result<Self, EquationParseError> {
         let Some((mut ch, mut new_s)) = take_next_char(s) else {
-            return Err("Did not expect a fully whitespace / empty string".to_string());
+            return Err(EquationParseError::EmptyInput);
         };
 
         if ch == '+' {
             *s = new_s;
 
             let Some((new_ch, after_new_ch)) = take_next_char(s) else {
-                return Err("Expected a character after `+`".to_string());
+                return Err(EquationParseError::UnexpectedEofAfterChar('+'));
             };
 
             new_s = after_new_ch;
@@ -225,7 +234,7 @@ impl<'a> Term<'a> {
                 is_neg = !is_neg;
 
                 let Some((new_ch, after_new_ch)) = take_next_char(s) else {
-                    return Err("Expected a character after `-`".to_string());
+                    return Err(EquationParseError::UnexpectedEofAfterChar('-'));
                 };
 
                 s_after_current_minus_sign = after_new_ch;
@@ -258,7 +267,7 @@ impl<'a> Term<'a> {
     }
 }
 
-fn parse_big_rational(s: &mut &str) -> Result<BigRational, String> {
+fn parse_big_rational(s: &mut &str) -> Result<BigRational, EquationParseError> {
     let range_end = s
         .char_indices()
         .find_map(|(i, ch)| (!ch.is_ascii_digit()).then_some(i))
@@ -283,10 +292,10 @@ fn parse_big_rational(s: &mut &str) -> Result<BigRational, String> {
         None
     };
 
-    let mut num = BigRational::from_str(num_str).map_err(|e| e.to_string())?;
+    let mut num = BigRational::from_str(num_str)?;
 
     if let Some(dec_str) = decimal_str {
-        let numer = BigInt::from_str(dec_str).map_err(|e| e.to_string())?;
+        let numer = BigInt::from_str(dec_str)?;
         let denom = BigInt::from_u32(10).unwrap().pow(dec_str.len() as u32);
 
         num += BigRational::new(numer, denom);
@@ -296,7 +305,7 @@ fn parse_big_rational(s: &mut &str) -> Result<BigRational, String> {
 
     match (chars_iter.next(), chars_iter.next()) {
         (None, Some(_)) => unreachable!("An iterator cannot return Some after returning None"),
-        (Some('/'), None) => return Err("Expect a character after `/`".to_string()),
+        (Some('/'), None) => return Err(EquationParseError::UnexpectedEofAfterChar('/')),
         (Some('/'), Some(d)) if d.is_ascii_digit() => {
             *s = &s[1..];
 
@@ -355,6 +364,11 @@ mod test {
                 .collect(),
             sum,
         }
+    }
+
+    #[test]
+    fn test_parse_fails_variable_coefficient_bracket() {
+        todo!("x(1+y)=1 should fail")
     }
 
     // Covers malformed eq strings: missing equals sign should be rejected early so the parser enforces the equation format before it starts interpreting terms.

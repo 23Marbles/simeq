@@ -6,7 +6,7 @@ use std::{
 
 use num::{BigRational, Zero};
 
-use crate::{Equation, solver::augmented_matrix::AugmentedMatrix};
+use crate::{Equation, error::EquationParseError, solver::augmented_matrix::AugmentedMatrix};
 
 pub mod augmented_matrix;
 
@@ -180,7 +180,7 @@ impl LinearSystem {
 }
 
 impl FromStr for LinearSystem {
-    type Err = String;
+    type Err = EquationParseError;
 
     fn from_str(s: &str) -> Result<Self, Self::Err> {
         let vec: Vec<_> = s
